@@ -370,7 +370,7 @@ nullcline_x1 <- tibble(x = 0,
 # y = 0.5
 nullcline_x2 <- tibble(x = seq(0,4,length.out=100),
                        y=2
-) 
+)  
 
 # Define the nullclines for dy/dt = 0 (blue):
 # y = 0
@@ -389,3 +389,87 @@ p1 +
   geom_line(data = nullcline_x2,aes(x=x,y=y),color='red') +
   geom_line(data = nullcline_y1,aes(x=x,y=y),color='blue') +
   geom_line(data = nullcline_y2,aes(x=x,y=y),color='blue')
+
+#Eigenvalues
+demodelr::eigenvalues(matrix_entries = c(-1, 1, 0, 3),
+                      matrix_rows = 2)
+
+#Moose Population Dynamics
+M0 <- 3000 # Initial population of moose
+N <- 5 # Number of years we simulate
+
+moose <- function(r) {
+  out_moose <- array(M0, dim = N+1)
+  for (i in 1:N) {
+    out_moose[i + 1] <- r * out_moose[i]
+  }
+  return(out_moose)
+}
+
+# We use the snowfall_rate  as an input variable
+
+moose_snow <- function(snowfall_prob) {
+  out_moose <- array(M0, dim = N+1)
+  for (i in 1:N) {
+    r <- 1.1 # Normal net birth rate
+    if (runif(1) < snowfall_prob) { # We are in a snowy winter
+      r <- 0.7 # Decreased birth rate
+    }
+    out_moose[i + 1] <- r * out_moose[i]
+  }
+  return(out_moose)
+}
+
+moose_snow_fast = function(snowfall_prob) {
+  prob_vec <- runif(N)  # Set up a vector of probabilities
+  r_vec = ifelse(prob_vec < snowfall_prob, 0.7, 1.1) # Determine the growth rate each year
+  
+  # Set up the output vector with the initial value and r_vec
+  out_moose <- c(M0, r_vec)
+  
+  # Compute the cumulative product
+  out_moose <- cumprod(out_moose)
+  
+  return(out_moose)
+}
+
+M0 <- 900 # Initial population of adult moose
+J0 <- 100 # Initial population of juvenile moose
+
+N <- 10 # Number of years we run the simulation
+moose_two_stage <- function(f, g, p) {
+  
+  # f: birth rate of new juvenile moose
+  # g: maturation rate of juvenile moose
+  # p: survival probability of adult moose
+  
+  # Create a data frame of moose to return
+  out_moose <- tibble(
+    years = 0:N,
+    adult = M0,
+    juvenile = J0
+  )
+  
+  # And now the dynamics
+  for (i in 1:N) {
+    out_moose$juvenile[i + 1] <- f * out_moose$adult[i]
+    out_moose$adult[i + 1] <-
+      g * out_moose$juvenile[i] + p * out_moose$adult[i]
+  }
+  
+  return(out_moose)
+}
+
+moose_two_stage_rates <- moose_two_stage(
+  f = 0.5,
+  g = 0.6,
+  p = 0.7
+)
+
+ggplot(data = moose_two_stage_rates) +
+  geom_line(aes(x = years, y = adult), color = "red") +
+  geom_line(aes(x = years, y = juvenile), color = "blue") +
+  labs(
+    x = "Years",
+    y = "Moose"
+  )
