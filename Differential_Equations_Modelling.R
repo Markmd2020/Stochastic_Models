@@ -1,7 +1,7 @@
 #Load libraries
 library(demodelr)
 library(tidyverse)
-library(purrr)
+library(purrr) 
 
 #Euler Method
 # Define your timestep and time vector
@@ -473,3 +473,574 @@ ggplot(data = moose_two_stage_rates) +
     x = "Years",
     y = "Moose"
   )
+
+#Visualise Randomness Single Iteration
+# Define the rate equation
+logistic_eq <- c(dx ~ r * x * (1 - x / K)) 
+
+# Identify any parameters
+params <- c(r = .8, K = 100) 
+
+# Random initial condition number 1
+init_cond_rand <- c(x = runif(1, min = 0, max = 20)) 
+
+soln_rand <- euler(
+  system_eq = logistic_eq,
+  initial_condition = init_cond_rand,
+  parameters = params,
+  deltaT = .05,
+  n_steps = 200
+)
+
+# Random initial condition number 2
+init_cond_rand_two <- c(x = runif(1, min = 0, max = 20)) 
+
+soln_rand_two <- euler(
+  system_eq = logistic_eq,
+  initial_condition = init_cond_rand_two,
+  parameters = params,
+  deltaT = .05,
+  n_steps = 200
+)
+
+# Plot your solutions:
+ggplot() +
+  geom_line(data = soln_rand, aes(x = t, y = x), color = "black") +
+  geom_line(data = soln_rand_two, aes(x = t, y = x), color = "red") +
+  labs(
+    x = "Time",
+    y = "x"
+  ) 
+
+#Visualise Multiple Iterations
+n_sims <- 500 # The number of simulations
+
+# Compute solutions
+logistic_sim <- map(1:n_sims, ~ c(x = runif(1, min = 0, max = 20))) |>
+  set_names(paste0("sim", 1:n_sims)) |>
+  map(~ euler(
+    system_eq = logistic_eq,
+    initial_condition = .x,
+    parameters = params,
+    deltaT = .05,
+    n_steps = 200
+  )) |>
+  map_dfr(~.x, .id = "simulation")
+
+# Plot these all together
+logistic_sim |>
+  ggplot(aes(x = t, y = x)) +
+  geom_line(aes(color = simulation)) +
+  ggtitle("Random initial conditions") +
+  guides(color = "none")
+
+# Pivot the simulation wider
+logistic_sim_wide <- logistic_sim |>
+  pivot_wider(names_from="simulation",values_from="x")
+
+# Create the plot
+matplot(logistic_sim_wide[,1], logistic_sim_wide[, -1], 
+        type = "l", lwd = 2, lty = 1,
+        xlab = "t", ylab = "x",main="Random initial conditions")
+
+#Summarise Distribution
+quantile_vals <- c(0.025, 0.5, 0.975)
+
+logistic_quantile <- logistic_sim |>
+  group_by(t) |>
+  reframe(
+    q_val = quantile(x,   # x is the column to compute the quantiles
+                     probs = quantile_vals
+    ),
+    q_name = quantile_vals
+  ) |>
+  pivot_wider(names_from = "q_name", values_from = "q_val", 
+              names_glue = "q{q_name}")
+
+# Compute the quantile values
+log_quantile_apply <- tapply(logistic_sim$x, logistic_sim$t, quantile, probs = quantile_vals)
+
+# Transform into a data frame
+log_quantile_apply <- as.data.frame(do.call(rbind, log_quantile_apply))
+
+# Update column names
+colnames(log_quantile_apply) <- paste0("q", colnames(log_quantile_apply))
+
+logistic_quantile |>
+  ggplot() +
+  geom_line(aes(x = t, y = q0.5), 
+            color = "red", linewidth = 2, inherit.aes = FALSE
+  ) +
+  geom_ribbon(aes(x = t, ymin = q0.025, ymax = q0.975),
+              alpha = 0.2, fill = "red", inherit.aes = FALSE
+  ) +
+  guides(color = "none") +
+  labs(x = "Time", y = "Ensemble average")
+
+#Random Walk
+random_walk <- function(number_steps) {
+  
+  # Set up vector of results
+  position <- array(0, dim = number_steps)
+  
+  for (i in 2:number_steps) {
+    if (runif(1) < 0.5) {
+      position[i] <- position[i - 1] - 1
+    } # Move right
+    else {
+      position[i] <- position[i - 1] + 1
+    } # Move left
+  }
+  
+  out_position <- tibble(t = 0:(number_steps - 1), position)
+  return(out_position)
+}
+
+number_steps <- 100 # Then number of steps in random walk
+n_sims <- 500 # The number of simulations
+
+
+# Compute solutions
+random_walk_sim <- map(
+  1:n_sims,
+  ~ random_walk(number_steps)
+) |>
+  set_names(paste0("sim", 1:n_sims)) |>
+  map_dfr(~.x, .id = "simulation")
+
+# Plot these all together
+ggplot(data = random_walk_sim, aes(x = t, y = position)) +
+  geom_line(aes(color = simulation)) +
+  ggtitle("Random Walk") +
+  guides(color = "none")
+
+#Simulate Brownian Function
+brownian_motion <- function(number_steps, D, deltaT) {
+  # D: diffusion coefficient
+  # deltaT: timestep length
+  ### Set up vector of results
+  x <- array(0, dim = number_steps)
+  
+  for (i in 2:number_steps) {
+    x[i] <- x[i - 1] + sqrt(2 * D * deltaT) * rnorm(1)
+  }
+  
+  out_x <- tibble(t = 0:(number_steps - 1), x)
+  return(out_x)
+}
+
+# Run a sample trajectory and plot
+try1 <- brownian_motion(100, 0.5, 0.1)
+
+plot(try1, type = "l")
+
+number_steps <- 200 # Then number of steps in random walk
+D <- 0.5 # The value of the diffusion coefficient
+dt <- 0.1 # The timestep length
+
+#Run Multiple Simulations
+n_sims <- 500 # The number of simulations
+
+# Compute solutions
+brownian_motion_sim <- map(1:n_sims, ~ list()) |>
+  set_names(paste0("sim", 1:n_sims)) |>
+  map(~ brownian_motion(number_steps, D, dt)) |>
+  map_dfr(~.x, .id = "simulation")
+
+# Plot these all together
+ggplot(data = brownian_motion_sim, aes(x = t, y = x)) +
+  geom_line(aes(color = simulation)) +
+  ggtitle("Random Walk") +
+  guides(color = "none")
+
+#Euler-Marayama Method
+# Identify the deterministic and stochastic parts of the DE:
+deterministic_logistic <- c(dx ~ r*x*(1-x/K))
+stochastic_logistic <-  c(dx ~ 1)
+
+# Identify the initial condition and any parameters
+init_logistic <- c(x=3) 
+logistic_parameters <- c(r=0.8, K=100)   # parameters: a named vector
+
+# Identify how long we run the simulation
+deltaT_logistic <- .05    # timestep length
+timesteps_logistic <- 200   # must be a number greater than 1
+
+# Identify the standard deviation of the stochastic noise
+D_logistic <- 1
+
+# Do one simulation of this differential equation
+logistic_out <- euler_stochastic(
+  deterministic_rate = deterministic_logistic,
+  stochastic_rate = stochastic_logistic,
+  initial_condition = init_logistic,
+  parameters = logistic_parameters,
+  deltaT = deltaT_logistic,
+  n_steps = timesteps_logistic,
+  D = D_logistic
+)
+
+# Plot out the solution
+ggplot(data = logistic_out) +
+  geom_line(aes(x=t,y=x))
+
+#Run 100 iterations
+# Many solutions
+n_sims <- 100  # The number of simulations
+
+# Compute solutions
+logistic_run <- map(1:n_sims, ~ list()) |>
+  set_names(paste0("sim", 1:n_sims)) |>
+  map(~ euler_stochastic(deterministic_rate = deterministic_logistic,
+                         stochastic_rate = stochastic_logistic,
+                         initial_condition = init_logistic,
+                         parameters = logistic_parameters,
+                         deltaT = deltaT_logistic,
+                         n_steps = timesteps_logistic,
+                         D = D_logistic)) |>
+  map_dfr(~ .x, .id = "simulation")
+
+
+# Plot these all together
+ggplot(data = logistic_run) +
+  geom_line(aes(x=t, y=x, color = simulation)) +
+  ggtitle("Spaghetti plot for the logistic SDE") +
+  guides(color="none")  +
+  labs(caption = "D = 1")
+
+# Compute Quantiles and summarize
+quantile_vals <- c(0.025, 0.5, 0.975)
+
+
+### Summarize the variables
+summarized_logistic <- logistic_run |>
+  group_by(t) |>
+  reframe(
+    q_val = quantile(x,   # x is the column to compute the quantiles
+                     probs = quantile_vals
+    ),
+    q_name = quantile_vals
+  ) |>
+  pivot_wider(names_from = "q_name", values_from = "q_val", 
+              names_glue = "q{q_name}")
+
+### Make the plot
+ggplot(data = summarized_logistic) +
+  geom_line(aes(x = t, y = q0.5)) +
+  geom_ribbon(aes(x=t,ymin=q0.025,ymax=q0.975),alpha=0.2) +
+  ggtitle("Ensemble average plot for the logistic SDE") +
+  labs(caption = "D = 1")
+
+#Adding stochasticity
+# Identify the deterministic and stochastic parts of the DE:
+deterministic_logistic_r <- c(dx ~ r*x*(1-x/K))
+stochastic_logistic_r <-  c(dx ~ x*(1-x/K))
+
+# Identify the initial condition and any parameters
+init_logistic <- c(x=3)
+logistic_parameters <- c(K=100,r=0.8)   # parameters: a named vector
+
+# Identify how long we run the simulation
+deltaT_logistic <- .05    # timestep length
+timesteps_logistic <- 200   # must be a number greater than 1
+
+# Identify the standard deviation of the stochastic noise
+D_logistic <- 0.1
+
+# Do one simulation of this differential equation
+logistic_out_r <- euler_stochastic(
+  deterministic_rate = deterministic_logistic_r,
+  stochastic_rate = stochastic_logistic_r,
+  initial_condition = init_logistic,
+  parameters = logistic_parameters,
+  deltaT = deltaT_logistic,
+  n_steps = timesteps_logistic,
+  D = D_logistic
+)
+
+# Plot out the solution
+ggplot(data = logistic_out_r) +
+  geom_line(aes(x=t,y=x))
+
+#Run multiple iterations
+# Many solutions
+n_sims <- 100  # The number of simulations
+
+# Identify the standard deviation of the stochastic noise
+D_logistic <- 0.1
+
+# Compute solutions
+logistic_run_r <- map(1:n_sims, ~ list()) |>
+  set_names(paste0("sim", 1:n_sims)) |>
+  map(~ euler_stochastic(deterministic_rate = deterministic_logistic_r,
+                         stochastic_rate = stochastic_logistic_r,
+                         initial_condition = init_logistic,
+                         parameters = logistic_parameters,
+                         deltaT = deltaT_logistic,
+                         n_steps = timesteps_logistic,
+                         D = D_logistic)
+  ) |>
+  map_dfr(~ .x, .id = "simulation")
+
+# Plot these all together
+ggplot(data = logistic_run_r) +
+  geom_line(aes(x=t, y=x, color = simulation)) +
+  ggtitle("Spaghetti plot for the logistic SDE") +
+  guides(color="none")  +
+  labs(caption = "D = 0.1")
+
+# Apply the rk4 method to numerically solve the deterministic solution:
+log_soln_DE = rk4(deterministic_logistic_r, init = init_logistic, param = logistic_parameters,
+                  deltaT =deltaT_logistic, n_steps = timesteps_logistic)
+
+
+# Compute Quantiles and summarize
+quantile_vals <- c(0.025, 0.5, 0.975)
+
+# Summarize the variables
+summarized_logistic <- logistic_run |>
+  group_by(t) |>
+  reframe(
+    q_val = quantile(x,   # x is the column to compute the quantiles
+                     probs = quantile_vals
+    ),
+    q_name = quantile_vals
+  ) |>
+  pivot_wider(names_from = "q_name", values_from = "q_val", 
+              names_glue = "q{q_name}")
+
+# Make the plot, including the solution to the deterministic SDE
+ggplot(data = summarized_logistic) +
+  geom_line(aes(x = t, y = q0.5)) +
+  geom_ribbon(aes(x=t,ymin=q0.025,ymax=q0.975),alpha=0.2) +
+  geom_line(data = log_soln_DE,aes(x=t,y=x),color='blue') +
+  ggtitle("Ensemble average plot for the logistic SDE") +
+  labs(caption = "D = 0.1",
+       subtitle = "Deterministic numerical solution in blue")
+
+
+# Plot these all together
+ggplot(data = logistic_run_r) +
+  geom_line(aes(x=t, y=x, color = simulation)) +
+  ggtitle("Spaghetti plot for the logistic SDE") +
+  guides(color="none")  +
+  labs(caption = "D = 0.1")
+
+#System of Stochastic Differential Equations
+# Identify the deterministic and stochastic parts of the DE:
+deterministic_tourism<- c(dr ~ R*(1-R)-a*V, dv ~ b*V*(R-V))
+stochastic_tourism <-  c(dr ~ 0, dv ~ V*(R-V))
+
+# Identify the initial condition and any parameters
+init_tourism <- c(R = 0.995, V = 0.00167)
+tourism_parameters <- c(a = 0.15, b = 0.3316)   #
+
+deltaT_tourism <- .5 # timestep length
+timeSteps_tourism <- 200 # must be a number greater than 1
+
+# Identify the diffusion coefficient
+D_tourism <- .05
+
+# Do one simulation of this differential equation
+tourism_out <- euler_stochastic(
+  deterministic_rate = deterministic_tourism,
+  stochastic_rate = stochastic_tourism,
+  initial_condition = init_tourism,
+  parameters = tourism_parameters,
+  deltaT = deltaT_tourism,
+  n_steps = timeSteps_tourism,
+  D = D_tourism
+)
+
+# We will pivot the data to ease in plotting:
+tourism_revised <- tourism_out |>
+  pivot_longer(cols=c("R","V"))
+
+# Plot out the solution
+ggplot(data = tourism_revised) +
+  geom_line(aes(x=t,y=value)) +
+  facet_grid(.~name)
+
+#Stochastic Differential Equation Statistical Summary
+sde <- function(number_steps, dt) {
+  x0 <- 0 # The initial condition
+  
+  # Set up vector of results
+  x <- array(x0, dim = number_steps)
+  
+  # Iterate through this random process.
+  for (i in 2:number_steps) {
+    x[i] <- x[i - 1] + rnorm(1) * sqrt(dt)
+  }
+  
+  # Create the time vector
+  t <- seq(0, length.out = number_steps, by = dt)
+  out_x <- tibble(t, x)
+  return(out_x)
+}
+
+out <- sde(1000, .2)
+
+ggplot(data = out) +
+  geom_line(aes(x = t, y = x))
+
+#Adding drift
+sde_v2 <- function(number_steps, dt) {
+  a <- 2
+  b <- 1 # The value of b
+  x0 <- 0 # The initial condition
+  
+  ### Set up vector of results
+  x <- array(x0, dim = number_steps)
+  
+  for (i in 2:number_steps) {
+    x[i] <- x[i - 1] + a * dt + b * rnorm(1) * sqrt(dt)
+  }
+  
+  # Create the time vectror
+  t <- seq(0, length.out = number_steps, by = dt)
+  out_x <- tibble(t, x)
+  return(out_x)
+}
+
+
+# Many solutions
+n_sims <- 1000 # The number of simulations
+
+# Compute solutions
+sde_v2_run <- map(1:n_sims, ~ list()) |>
+  set_names(paste0("sim", 1:n_sims)) |>
+  map(~ sde_v2(1000, .2)) |>
+  map_dfr(~.x, .id = "simulation")
+
+### Summarize the variables
+summarized_sde_v2 <- sde_v2_run |>
+  group_by(t) |>
+  summarize(
+    q_val = quantile(x, # x is the column to compute the quantiles
+                     probs = quantile_vals,
+                     na.rm = TRUE # Remove NA values
+    ),
+    q_name = quantile_vals
+  ) |>
+  pivot_wider(
+    names_from = "q_name", values_from = "q_val",
+    names_glue = "q{q_name}"
+  )
+
+### Make the plot
+ggplot(data = summarized_sde_v2) +
+  geom_line(aes(x = t, y = q0.5)) +
+  geom_ribbon(aes(x = t, ymin = q0.025, ymax = q0.975), alpha = 0.2)
+# Compute Quantiles and summarize
+quantile_vals <- c(0.025, 0.5, 0.975)
+
+
+### Summarize the variables
+summarized_sde_v2 <- sde_v2_run |>
+  group_by(t) |>
+  summarize(
+    q_val = quantile(x, # x is the column to compute the quantiles
+                     probs = quantile_vals,
+                     na.rm = TRUE # Remove NA values
+    ),
+    q_name = quantile_vals
+  ) |>
+  pivot_wider(
+    names_from = "q_name", values_from = "q_val",
+    names_glue = "q{q_name}"
+  )
+
+### Make the plot
+ggplot(data = summarized_sde_v2) +
+  geom_line(aes(x = t, y = q0.5)) +
+  geom_ribbon(aes(x = t, ymin = q0.025, ymax = q0.975), alpha = 0.2)
+
+#Birth Death Process
+# Identify the birth and death parts of the DE:
+deterministic_rate_log <- c(dx ~ r * x - r * x^2 / K)
+stochastic_rate_log <- c(dx ~ sqrt(r * x + r * x^2 / K))
+
+# Identify the initial condition and any parameters
+init_log <- c(x = 3)
+parameters_log <- c(r = 0.8, K = 100)
+
+# Identify how long we run the simulation
+deltaT_log <- .05 # timestep length
+time_steps_log <- 200 # must be a number greater than 1
+
+# Identify the diffusion coefficient
+D_log <- 1
+
+# Do one simulation of this differential equation
+out_log <- euler_stochastic(
+  deterministic_rate = deterministic_rate_log,
+  stochastic_rate = stochastic_rate_log,
+  initial_condition = init_log,
+  parameters = parameters_log,
+  deltaT = deltaT_log,
+  n_steps = time_steps_log,
+  D = D_log
+)
+
+# Plot out the solution
+ggplot(data = out_log) +
+  geom_line(aes(x = t, y = x))
+
+#Run 1000 iterations
+# Many solutions
+n_sims <- 100 # The number of simulations
+
+# Compute solutions
+logistic_sim_r <- map(1:n_sims, ~ list())  |>
+  set_names(paste0("sim", 1:n_sims)) |>
+  map(~ euler_stochastic(
+    deterministic_rate = deterministic_rate_log,
+    stochastic_rate = stochastic_rate_log,
+    initial_condition = init_log,
+    parameters = parameters_log,
+    deltaT = deltaT_log,
+    n_steps = time_steps_log,
+    D = D_log
+  )) |>
+  map_dfr(~.x, .id = "simulation")
+
+
+# Plot these all together
+ggplot(data = logistic_sim_r) +
+  geom_line(aes(x = t, y = x, color = simulation)) +
+  guides(color = "none")
+
+# Compute Quantiles and summarize
+quantile_vals <- c(0.025, 0.5, 0.975)
+
+
+# Summarize the variables
+summarized_logistic <- logistic_sim_r |>
+  group_by(t) |>
+  summarize(
+    q_val = quantile(x, # x is the column to compute the quantiles
+                     probs = quantile_vals,
+                     na.rm = TRUE
+    ),
+    q_name = quantile_vals
+  ) |>
+  pivot_wider(
+    names_from = "q_name", values_from = "q_val",
+    names_glue = "q{q_name}"
+  )
+
+logistic_solution <- tibble(
+  t = seq(0, 10, length.out = 100),
+  x = 100 / (1 + 97 / 3 * exp(-0.8 * t))
+) 
+
+
+# Make the plot
+ggplot(data = summarized_logistic) +
+  geom_line(aes(x = t, y = q0.5), 
+            color = "red", linewidth = 1) +
+  geom_ribbon(aes(x = t, ymin = q0.025, ymax = q0.975), 
+              alpha = 0.2, fill = "red") +
+  geom_line(data = logistic_solution, aes(x = t, y = x), 
+            linewidth = 1, linetype = "dashed") 
